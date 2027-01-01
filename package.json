@@ -1,0 +1,59 @@
+{
+  "name": "magpie-ofm-eac",
+  "version": "0.2.0",
+  "description": "Standalone Our Free Model (OFM) EAC 免费渠道 plugin for Magpie: EAC models + GitHub login / Star check, no OFM process required",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./server": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "src",
+    "page",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-plugin",
+    "ofm",
+    "our-free-model",
+    "eac"
+  ],
+  "license": "MIT",
+  "author": "hehetoshang",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hehetoshang/magpie-ofm-eac.git"
+  },
+  "homepage": "https://github.com/hehetoshang/magpie-ofm-eac",
+  "bugs": {
+    "url": "https://github.com/hehetoshang/magpie-ofm-eac/issues"
+  },
+  "magpie": {
+    "name": "OFM EAC 免费渠道",
+    "summary": {
+      "en": "View EAC (co-paid) models from Our Free Model (the full EAC gateway listing, including eac-managed/* and ordinary-named models). GitHub login + Star check required; standalone, no OFM process needed.",
+      "zh": "查看 Our Free Model（OFM）的 EAC（co-paid）渠道模型（EAC 网关完整列表，含 eac-managed/ 前缀与普通命名模型）。需要 GitHub 登录并 Star 仓库；独立运行，不依赖 OFM 进程。"
+    },
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2Ij4KICA8cmVjdCB4PSIzIiB5PSIzIiB3aWR0aD0iMzAiIGhlaWdodD0iMzAiIHJ4PSI4IiBmaWxsPSIjMGYxNzJhIi8+CiAgPHBhdGggZD0iTTExIDExIEgyNXYxNCBIMTVaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMi4yIi8+CiAgPHBhdGggZD0iTTE1IDE2IEwyMSAxNiBNMTUgMjAgTDIxIDIwIiBzdHJva2U9IiMyMmQzZWUiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+",
+    "page": {
+      "title": "OFM EAC 免费渠道",
+      "titles": {
+        "zh": "OFM EAC 免费渠道",
+        "ja": "OFM EAC フリーチャネル"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 37999,
+        "option": "port"
+      }
+    },
+    "maxConcurrency": 4
+  }
+}
