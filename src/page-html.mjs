@@ -149,9 +149,12 @@ const PAGE_CSS = `
 `;
 
 function bridgeScript() {
-  // Theme handshake with the Magpie parent frame (same protocol as page-fingerprint).
+  // Theme handshake + service-page calls with the Magpie parent frame.
+  // Same protocol as page-fingerprint's magpie-bridge: {magpie:1, id, method, params}.
   return `
 (function(){
+  var seq = 100;
+  var pending = new Map();
   function apply(t){
     if (!t || typeof t.dark !== 'boolean') return;
     var el = document.documentElement;
@@ -170,16 +173,36 @@ function bridgeScript() {
     var lang = q.get('lang');
     if (lang) document.documentElement.lang = lang;
   } catch(e){}
-  if (window.parent && window.parent !== window) {
-    window.addEventListener('message', function(ev){
-      if (ev.source !== window.parent) return;
-      var d = ev.data;
-      if (!d || d.magpie !== 1) return;
-      if (d.event === 'theme') { apply(d.data); return; }
-      if (d.id === 1 && d.result) { apply(d.result); }
+  function call(method, params) {
+    return new Promise(function(resolve, reject){
+      if (!window.parent || window.parent === window) { reject(new Error('no bridge')); return; }
+      var id = ++seq;
+      var timer = setTimeout(function(){ if (pending.has(id)) { pending.delete(id); reject(new Error('bridge timeout')); } }, 5000);
+      pending.set(id, { resolve: function(v){ clearTimeout(timer); resolve(v); }, reject: function(e){ clearTimeout(timer); reject(e); } });
+      try { window.parent.postMessage({ magpie: 1, id: id, method: method, params: params || {} }, '*'); }
+      catch (e) { pending.delete(id); clearTimeout(timer); reject(e); }
     });
+  }
+  window.ofmBridge = {
+    call: call,
+    open: function(url){ return call('url.open', { url: url }); },
+    copy: function(text){ return call('text.copy', { text: text }); }
+  };
+  window.addEventListener('message', function(ev){
+    if (ev.source !== window.parent) return;
+    var d = ev.data;
+    if (!d || d.magpie !== 1) return;
+    if (d.event === 'theme') { apply(d.data); return; }
+    if (d.id === 1 && d.result) { apply(d.result); return; }
+    var p = pending.get(d.id);
+    if (p) {
+      pending.delete(d.id);
+      if (d.error) p.reject(new Error((d.error && d.error.message) || String(d.error)));
+      else p.resolve(d.result);
+    }
+  });
+  if (window.parent && window.parent !== window) {
     try { window.parent.postMessage({ magpie: 1, id: 1, method: 'hello' }, '*'); } catch(e){}
-    try { window.parent.postMessage({ magpie: 1, id: 2, method: 'options.get' }, '*'); } catch(e){}
   }
 })();`;
 }
@@ -218,9 +241,52 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
   let busy = false;
   let notice = '';
   let statusLoaded = false;
+  let lastSig = '';
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  // Open an external http(s) URL in the system browser via Magpie's url.open
+  // bridge (the sandboxed iframe has no popups, so window.open is blocked).
+  function openExternal(url) {
+    try {
+      if (window.ofmBridge && window.ofmBridge.open) {
+        return window.ofmBridge.open(url).catch(() => { try { window.open(url, '_blank', 'noopener'); } catch (e) {} });
+      }
+    } catch (e) {}
+    try { window.open(url, '_blank', 'noopener'); } catch (e) {}
+    return Promise.resolve();
+  }
+
+  function execCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  // Copy via Magpie's text.copy bridge (the sandboxed frame cannot reach the
+  // clipboard itself); fall back to navigator.clipboard / execCommand.
+  function copyText(text) {
+    const fallback = () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).then(() => true, () => execCopy(text));
+        }
+      } catch (e) {}
+      return Promise.resolve(execCopy(text));
+    };
+    try {
+      if (window.ofmBridge && window.ofmBridge.copy) {
+        return window.ofmBridge.copy(text).then(r => r && r.ok !== false, fallback).catch(fallback);
+      }
+    } catch (e) {}
+    return fallback();
+  }
   const fmtCompact = n => { n = Number(n); if (!isFinite(n) || n <= 0) return ''; if (n >= 1e6) return (n/1e6).toFixed(n % 1e6 === 0 ? 0 : 1) + 'M'; if (n >= 1024) return Math.round(n/1024) + 'K'; return String(n); };
   const dispName = leaf => String(leaf||'').replace(/(^|[-_. ])([a-z0-9])/g, (_, sep, ch) => (sep ? (sep === '-' ? '-' : ' ') : '') + ch.toUpperCase()).replace(/^-/, '');
   const ago = ts => { if (!ts) return '—'; const s = Math.max(0, Math.floor((Date.now() - ts) / 1000)); if (s < 60) return s + ' 秒前'; if (s < 3600) return Math.floor(s/60) + ' 分钟前'; if (s < 86400) return Math.floor(s/3600) + ' 小时前'; return Math.floor(s/86400) + ' 天前'; };
@@ -395,8 +461,9 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
   function bindSponsorCopy() {
     document.querySelectorAll('.copy-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制邀请码'; }, 2500); }
-        catch { btn.textContent = '请手动复制'; }
+        const ok = await copyText(btn.dataset.copy);
+        if (ok) { btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制邀请码'; }, 2500); }
+        else btn.textContent = '请手动复制';
       });
     });
   }
@@ -412,7 +479,9 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
     if (btnCancel) btnCancel.addEventListener('click', cancelLogin);
     const btnCopy = $('btnCopy');
     if (btnCopy) btnCopy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(pending.url); btnCopy.textContent = '已复制'; setTimeout(() => { btnCopy.textContent = '复制链接'; }, 1600); } catch { btnCopy.textContent = '请手动复制'; }
+      const ok = await copyText(pending.url);
+      if (ok) { btnCopy.textContent = '已复制'; setTimeout(() => { btnCopy.textContent = '复制链接'; }, 1600); }
+      else btnCopy.textContent = '请手动复制';
     });
   }
 
@@ -426,6 +495,9 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
         api('/api/models' + q),
         api('/api/pool'),
       ]);
+      const sig = JSON.stringify([status, models, pool]);
+      if (!force && sig === lastSig) { statusLoaded = true; return; }
+      lastSig = sig;
       state.status = status; state.models = models; state.pool = pool;
       statusLoaded = true;
       applyStatusDot(); renderMain();
@@ -446,7 +518,7 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
       }
       pending = { link: res.link, url: res.url };
       busy = false; renderMain();
-      try { window.open(res.url, '_blank', 'noopener'); } catch {}
+      openExternal(res.url);
       beginPoll();
     } catch (e) {
       busy = false; notice = '无法发起登录：' + (e && e.message || e); renderMain();
@@ -527,6 +599,29 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
     const qt = q.get('tab');
     if (TABS.includes(qt)) tab = qt;
   } catch {}
+
+  // External http(s) links: open in the system browser via Magpie's url.open
+  // bridge instead of letting the sandboxed iframe swallow target=_blank.
+  document.addEventListener('click', ev => {
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (!/^https?:\\/\\//i.test(href)) return;
+    ev.preventDefault();
+    openExternal(href);
+  });
+
+  // Real-time data: poll status / pool / models every 5s (server caches keep it
+  // gentle); only re-render when the data actually changed. Pause while hidden
+  // or while a GitHub login is pending.
+  const AUTO_MS = 5000;
+  setInterval(() => {
+    if (document.hidden || pending || busy) return;
+    refreshAll(false);
+  }, AUTO_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !pending && !busy) refreshAll(false);
+  });
 
   setTab(tab);
   refreshAll(false);

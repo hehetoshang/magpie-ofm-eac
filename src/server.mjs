@@ -138,7 +138,13 @@ function parseUser(text) {
 }
 
 export function readEacUser() {
-  for (const file of [USER_FILE, ...legacyUserFiles()]) {
+  // The plugin's own file is authoritative whenever it exists: an explicit
+  // logout writes a logged-out marker there, so the legacy OFM file must not
+  // resurrect the old authorization.
+  if (fs.existsSync(USER_FILE)) {
+    try { return parseUser(fs.readFileSync(USER_FILE, 'utf8')); } catch { return null; }
+  }
+  for (const file of legacyUserFiles()) {
     try {
       const user = parseUser(fs.readFileSync(file, 'utf8'));
       if (user) return user;
@@ -162,8 +168,13 @@ function writeEacUser({ token, login = '', avatar = '' }) {
 }
 
 function clearEacUser() {
+  // Keep a logged-out marker in the plugin's own file (instead of deleting it)
+  // so readEacUser() stops falling back to the legacy OFM login file.
   try {
-    fs.rmSync(USER_FILE, { force: true });
+    fs.mkdirSync(PLUGIN_DATA_DIR, { recursive: true });
+    const temp = `${USER_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ loggedOut: true, savedAt: Date.now() }, undefined, 2), { mode: 0o600 });
+    fs.renameSync(temp, USER_FILE);
     return true;
   } catch {
     return false;
@@ -506,7 +517,7 @@ let poolCache = { at: 0, value: null };
 
 async function getListing({ force = false } = {}) {
   const now = Date.now();
-  if (!force && listingCache.at > 0 && now - listingCache.at < 20_000) return listingCache;
+  if (!force && listingCache.at > 0 && now - listingCache.at < 15_000) return listingCache;
   const loaded = loadLane();
   if (loaded.error) {
     listingCache = { at: now, value: null, error: { code: 'no-lane', message: loaded.error } };
@@ -587,7 +598,7 @@ async function collectModels({ force = false } = {}) {
 
 async function collectPool() {
   const now = Date.now();
-  if (poolCache.at > 0 && now - poolCache.at < 30_000) return poolCache.value ?? { error: 'unavailable' };
+  if (poolCache.at > 0 && now - poolCache.at < 8_000) return poolCache.value ?? { error: 'unavailable' };
   const credential = openSeal();
   if (!credential) return { error: 'unavailable' };
   const data = await fetchPool(credential);
