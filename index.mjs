@@ -35,25 +35,28 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
     log(`ofm-eac: 无法启动本地页面服务（${port}）：${errorText(error)}`);
   }
 
+  const pageUrl = `http://127.0.0.1:${port}/`;
+
   const method = {
     type: 'oauth',
-    label: '连接本机 Our Free Model（EAC）',
+    label: 'GitHub 登录 EAC 免费渠道',
     async authorize() {
       const loaded = loadLane();
       if (loaded.error) return { type: 'failed', error: loaded.error };
       const account = loaded.eacUser.login || 'local';
-      let note = `已读取本机 OFM 的 EAC 登录：${account}`;
+      let modelNote = '';
       try {
         const payload = await fetchSealedListing(loaded.credential);
         const rows = Array.isArray(payload?.data) ? payload.data : [];
         const eacCount = rows.filter(r => typeof r?.id === 'string' && r.id !== '').length;
-        note = `已连接本机 OFM（EAC），账号：${account}，EAC 模型 ${eacCount} 个`;
+        modelNote = `，EAC 模型 ${eacCount} 个`;
       } catch (error) {
-        note = `已读取本机 OFM 的 EAC 登录：${account}（${errorText(error)}）`;
+        modelNote = `（刷新模型失败：${errorText(error)}）`;
       }
       return {
+        url: pageUrl,
         method: 'auto',
-        instructions: note,
+        instructions: `已读取 EAC 登录：${account}${modelNote}。如需重新登录 GitHub 或完成 Star 校验，请在打开的页面操作；授权完成后本账号自动就绪。`,
         async callback() {
           // oauth-style result (with refresh) so Magpie keeps accountId as the
           // account name; no real token is handed over — the plugin's loader
