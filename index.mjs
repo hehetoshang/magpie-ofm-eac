@@ -103,8 +103,8 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
         try {
           const loaded = loadLane();
           if (loaded.error) return { error: loaded.error, windows: [] };
-          const starred = loaded.eacUser.login ? ' · 已登录' : '';
-          return { plan: `本机 OFM · EAC${starred}`, windows: [] };
+          const login = loaded.eacUser?.login || '';
+          return { plan: 'EAC 免费渠道', user: login, windows: [] };
         } catch (error) {
           return { error: `无法读取 OFM 的 EAC 状态：${errorText(error)}`, windows: [] };
         }
