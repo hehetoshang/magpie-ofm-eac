@@ -55,9 +55,14 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
         method: 'auto',
         instructions: note,
         async callback() {
+          // oauth-style result (with refresh) so Magpie keeps accountId as the
+          // account name; no real token is handed over — the plugin's loader
+          // builds requests from its own sealed credential.
           return {
             type: 'success',
-            key: 'local',
+            refresh: '',
+            access: '',
+            expires: 0,
             accountId: account,
             metadata: { mode: loaded.credential.mode },
           };
