@@ -93,6 +93,7 @@ const PAGE_CSS = `
   code, .mono { font-family: var(--code); font-size: 12px; }
 
   .app-shell { max-width: 920px; margin: 0 auto; }
+  .brand-logo { width: 22px; height: 22px; border-radius: 5px; display: block; }
   .page-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; flex-wrap: wrap; padding: 2px 0 10px; }
   .segs { position: relative; display: inline-flex; padding: 2px; border-radius: 7px; background: var(--pill); align-self: flex-start; flex: none; }
   .segs .opt { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; }
@@ -187,11 +188,14 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
   const body = `
 <div class="app-shell" id="app-shell">
   <div class="page-tools">
-    <nav class="segs" role="tablist" aria-label="EAC 免费渠道视图" id="tabs">
+    <div class="row" style="gap:8px;">
+      <img class="brand-logo" src="/icon.svg" alt="OFM EAC" width="22" height="22" />
+      <nav class="segs" role="tablist" aria-label="EAC 免费渠道视图" id="tabs">
       <button type="button" class="opt on" id="tab-eac" role="tab" data-tab="eac" aria-selected="true" aria-controls="eac-panel" tabindex="0">EAC 免费渠道</button>
       <button type="button" class="opt" id="tab-about" role="tab" data-tab="about" aria-selected="false" aria-controls="eac-panel" tabindex="-1">关于</button>
       <button type="button" class="opt" id="tab-sponsor" role="tab" data-tab="sponsor" aria-selected="false" aria-controls="eac-panel" tabindex="-1">赞助商广告</button>
-    </nav>
+      </nav>
+    </div>
     <div class="page-status">
       <span class="service-dot" role="status"><i id="svcDot" class="bad"></i><span id="svcText">正在连接…</span></span>
     </div>

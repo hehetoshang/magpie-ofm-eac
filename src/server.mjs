@@ -669,6 +669,16 @@ export function createServer(port = DEFAULT_PORT) {
         sendJson(200, { ok: true });
         return;
       }
+      if (pathname === '/icon.svg' && req.method === 'GET') {
+        try {
+          const icon = fs.readFileSync(new URL('../page/icon.svg', import.meta.url));
+          res.writeHead(200, { ...corsHeaders, 'Content-Type': 'image/svg+xml; charset=utf-8' });
+          res.end(icon);
+        } catch {
+          sendJson(404, { error: 'Not found' });
+        }
+        return;
+      }
       if (pathname === '/health' && req.method === 'GET') {
         sendJson(200, { ok: true, service: 'magpie-ofm-eac' });
         return;
