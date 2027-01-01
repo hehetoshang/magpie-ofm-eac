@@ -112,7 +112,8 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
           const loaded = loadLane();
           if (loaded.error) return { error: loaded.error, windows: [] };
           const login = loaded.eacUser?.login || '';
-          return { plan: 'EAC 免费渠道', user: login, windows: [] };
+          // kind: "balance" = 按量计费 (pay-as-you-go), not a subscription/plan.
+          return { kind: 'balance', user: login, windows: [] };
         } catch (error) {
           return { error: `无法读取 OFM 的 EAC 状态：${errorText(error)}`, windows: [] };
         }
