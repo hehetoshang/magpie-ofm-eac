@@ -75,7 +75,9 @@ export function buildEacModel(row) {
     name,
     limit: {
       context: positive(row.context_window ?? row.context_length ?? row.contextWindow, 131_072),
-      output: positive(row.max_output_tokens ?? row.max_output ?? row.max_tokens, 32_768),
+      // The gateway listing reports e.g. 1048576 for some models and the
+      // upstream rejects such a max_tokens; OFM caps output at 32768 by default.
+      output: Math.min(positive(row.max_output_tokens ?? row.max_output ?? row.max_tokens, 32_768), 32_768),
     },
     reasoning,
     tool_call: true,

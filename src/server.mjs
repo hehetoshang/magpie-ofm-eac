@@ -361,6 +361,11 @@ export async function gatewayFetch(credential, input, init) {
       throw new Error('OFM EAC 的聊天请求缺少模型');
     }
     const managed = body.model.startsWith('eac-managed/');
+    // Defensive clamp: some EAC listings advertise max_output_tokens=1048576,
+    // and upstream rejects such max_tokens with non-SSE 400/422. OFM caps at 32768.
+    const MAXX_OUTPUT = 32_768;
+    if (typeof body.max_tokens === 'number' && body.max_tokens > MAXX_OUTPUT) body.max_tokens = MAXX_OUTPUT;
+    if (typeof body.max_completion_tokens === 'number' && body.max_completion_tokens > MAXX_OUTPUT) body.max_completion_tokens = MAXX_OUTPUT;
     const bodyText = JSON.stringify(managed ? { ...body, model: body.model.slice('eac-managed/'.length) } : body);
     const turnUrl = credential.base + (managed ? '/eac/chat/completions' : '/chat/completions');
     const headers = headersFor(credential, 'POST', turnUrl, bodyText);
