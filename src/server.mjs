@@ -366,10 +366,20 @@ export async function gatewayFetch(credential, input, init) {
     const MAXX_OUTPUT = 32_768;
     if (typeof body.max_tokens === 'number' && body.max_tokens > MAXX_OUTPUT) body.max_tokens = MAXX_OUTPUT;
     if (typeof body.max_completion_tokens === 'number' && body.max_completion_tokens > MAXX_OUTPUT) body.max_completion_tokens = MAXX_OUTPUT;
+    // Some EAC upstream routes reject OpenAI's prompt_cache_key with HTTP 422
+    // ("upstream returned non-SSE response"); strip it before forwarding.
+    if (Object.hasOwn(body, 'prompt_cache_key')) delete body.prompt_cache_key;
     const bodyText = JSON.stringify(managed ? { ...body, model: body.model.slice('eac-managed/'.length) } : body);
     const turnUrl = credential.base + (managed ? '/eac/chat/completions' : '/chat/completions');
     const headers = headersFor(credential, 'POST', turnUrl, bodyText);
-    const upstream = await laneRequestStream(turnUrl, { method: 'POST', headers, body: bodyText, signal });
+    let upstream = await laneRequestStream(turnUrl, { method: 'POST', headers, body: bodyText, signal });
+    if (upstream.status >= 400) {
+      try {
+        const errText = await new Response(upstream.body).text();
+        console.warn(`[magpie-ofm-eac] chat upstream ${upstream.status} ${upstream.headers['content-type'] || ''}:`, errText.slice(0, 600));
+        upstream = { status: upstream.status, headers: upstream.headers, body: new Response(errText).body };
+      } catch { /* keep original stream */ }
+    }
     const outHeaders = new Headers();
     for (const [key, value] of Object.entries(upstream.headers)) {
       if (value === undefined) continue;
