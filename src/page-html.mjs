@@ -430,7 +430,8 @@ export function renderMainPage({ initialTab = 'eac' } = {}) {
       if (data.error && models.length === 0) inner = '<p class="note">' + esc(data.error) + '</p>';
       else if (models.length === 0) inner = '<p class="note">当前没有可用的 EAC 模型。完成授权或稍后刷新目录。</p>';
       else {
-        inner = '<div class="directory">';
+        inner = data.cached ? '<p class="note">' + esc(data.note || '资源池接口暂时不可用，显示的是上次成功获取的模型列表') + '</p>' : '';
+        inner += '<div class="directory">';
         for (const m of models) {
           const id = m.id || '';
           const leaf = id.replace(/^eac-managed\\//, '');

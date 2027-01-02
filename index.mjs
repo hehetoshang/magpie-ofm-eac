@@ -9,7 +9,7 @@
 // `async (input, options) => hooks`. No other function exports (helpers live on
 // _internal).
 
-import { createServer, gatewayFetch, loadLane, fetchSealedListing } from './src/server.mjs';
+import { createServer, gatewayFetch, loadLane, listingWithCache } from './src/server.mjs';
 import { buildEacModel, eacModelsFromRows, isEacModelId, isEacRow } from './src/models.mjs';
 
 export const PROVIDER_ID = 'ofm-eac';
@@ -46,10 +46,10 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
       const account = loaded.eacUser.login || 'local';
       let modelNote = '';
       try {
-        const payload = await fetchSealedListing(loaded.credential);
-        const rows = Array.isArray(payload?.data) ? payload.data : [];
-        const eacCount = rows.filter(r => typeof r?.id === 'string' && r.id !== '').length;
-        modelNote = `，EAC 模型 ${eacCount} 个`;
+        const listing = await listingWithCache();
+        modelNote = listing.rows.length > 0
+          ? `，EAC 模型 ${listing.rows.length} 个${listing.cached ? '（缓存列表）' : ''}`
+          : `（刷新模型失败：${listing.error || 'unknown'}）`;
       } catch (error) {
         modelNote = `（刷新模型失败：${errorText(error)}）`;
       }
@@ -130,9 +130,15 @@ async function createPlugin({ options = {}, log = () => {} } = {}) {
             log(`ofm-eac: ${loaded.error}`);
             return provider.models;
           }
-          const payload = await fetchSealedListing(loaded.credential);
-          const rows = Array.isArray(payload?.data) ? payload.data : [];
-          return eacModelsFromRows(rows, provider.models);
+          // Live listing, falling back to the last successful one on disk
+          // (a failed/empty listing makes Magpie drop the provider endpoint).
+          const listing = await listingWithCache();
+          if (listing.rows.length === 0) {
+            log(`ofm-eac: 刷新 EAC 模型失败：${listing.error || 'empty listing'}`);
+            return provider.models;
+          }
+          if (listing.cached) log(`ofm-eac: EAC 模型列表暂时不可用（${listing.error || 'gateway error'}），使用上次缓存的 ${listing.rows.length} 个模型`);
+          return eacModelsFromRows(listing.rows, provider.models);
         } catch (error) {
           log(`ofm-eac: 刷新 EAC 模型失败：${errorText(error)}`);
           return provider.models;

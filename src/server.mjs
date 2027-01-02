@@ -46,6 +46,7 @@ const MASK_PEPPER = 'd21f0a5c7be94f13a68d20e4c9b73f58';
 // Plugin-owned data dir for the saved GitHub login (token never leaves the host).
 const PLUGIN_DATA_DIR = process.env.MAGPIE_OFM_EAC_HOME || path.join(os.homedir(), '.magpie-ofm-eac');
 const USER_FILE = path.join(PLUGIN_DATA_DIR, 'eac-user.json');
+const MODELS_CACHE_FILE = path.join(PLUGIN_DATA_DIR, 'models-cache.json');
 
 /** Legacy OFM data dirs (read-only fallback so an existing OFM login keeps working). */
 function legacyUserFiles() {
@@ -515,6 +516,27 @@ async function pollLogin(link) {
 let listingCache = { at: 0, value: null, error: null };
 let poolCache = { at: 0, value: null };
 
+function readModelsCache() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(MODELS_CACHE_FILE, 'utf8'));
+    if (Array.isArray(parsed?.rows)) {
+      const rows = parsed.rows.filter(r => r && typeof r.id === 'string' && r.id !== '');
+      if (rows.length > 0) return rows;
+    }
+  } catch { /* no cache yet */ }
+  return null;
+}
+
+function writeModelsCache(rows) {
+  try {
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    fs.mkdirSync(PLUGIN_DATA_DIR, { recursive: true });
+    const temp = `${MODELS_CACHE_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ at: Date.now(), rows }, undefined, 2));
+    fs.renameSync(temp, MODELS_CACHE_FILE);
+  } catch { /* cache is best-effort */ }
+}
+
 async function getListing({ force = false } = {}) {
   const now = Date.now();
   if (!force && listingCache.at > 0 && now - listingCache.at < 15_000) return listingCache;
@@ -527,10 +549,25 @@ async function getListing({ force = false } = {}) {
     const payload = await fetchSealedListing(loaded.credential);
     const rows = Array.isArray(payload?.data) ? payload.data : [];
     listingCache = { at: now, value: rows, error: null };
+    writeModelsCache(rows);
   } catch (error) {
     listingCache = { at: now, value: null, error: { code: error?.code || '', status: error?.status || 0, message: String(error?.message || error) } };
   }
   return listingCache;
+}
+
+/**
+ * Live listing, or the last successful one from disk when the gateway fails
+ * (e.g. HTTP 429). Magpie drops a plugin provider's endpoint after a failed
+ * provider.models call, so never return an empty list while a cached one exists.
+ */
+export async function listingWithCache({ force = false } = {}) {
+  const listing = await getListing({ force });
+  if (listing.value) return { rows: eacRowsOf(listing.value), cached: false, error: null };
+  if (listing.error?.code === 'star_required') return { rows: [], cached: false, error: '需要 Star 仓库后才能使用 EAC' };
+  const cached = readModelsCache();
+  if (cached) return { rows: cached, cached: true, error: listing.error?.message || null };
+  return { rows: [], cached: false, error: listing.error?.message || '无法获取模型列表' };
 }
 
 function eacRowsOf(rows) {
@@ -585,15 +622,15 @@ async function collectStatus() {
 }
 
 async function collectModels({ force = false } = {}) {
-  const listing = await getListing({ force });
   const loaded = loadLane();
   if (!loaded.eacUser) return { error: '尚未登录 GitHub', models: [] };
-  if (listing.error) {
-    if (listing.error.code === 'star_required') return { error: '需要 Star 仓库后才能使用 EAC', models: [] };
-    return { error: listing.error.message || '无法获取模型列表', models: [] };
-  }
-  const rows = eacRowsOf(listing.value);
-  return { total: Array.isArray(listing.value) ? listing.value.length : 0, models: rows };
+  const res = await listingWithCache({ force });
+  if (res.rows.length === 0) return { error: res.error || '无法获取模型列表', models: [] };
+  return {
+    total: res.rows.length,
+    models: res.rows,
+    ...(res.cached ? { cached: true, note: '资源池接口暂时不可用，显示的是上次成功获取的模型列表' } : {}),
+  };
 }
 
 async function collectPool() {
